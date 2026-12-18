@@ -19,7 +19,7 @@ This extension implements a hierarchical control architecture for visual navigat
 - **High-level policy**: Learns to output SE2 velocity commands (vx, vy, omega) at 5Hz
 - **Low-level policy**: Pre-trained locomotion policy that converts velocity commands to joint actions at 50Hz
 
-The extension is fully self-contained with all necessary robot models, materials, and pre-trained locomotion policies included.
+The extension bundles the assets and locomotion policies for B2W and AoW-D. The Go2 task uses the Isaac Lab Go2 asset and a separately exported Go2 locomotion policy.
 
 ### What's Included
 
@@ -41,6 +41,8 @@ The extension is fully self-contained with all necessary robot models, materials
 
 **Note**: The `rsl_rl` package must be installed separately to train navigation policies. See the Installation section below.
 
+Go2 Air + RealSense D435i 请先读[双仓库快速开始](../README.md)。硬件参数、手动训练和导出步骤见 [Go2 Air 训练说明](GO2_AIR_D435I.md)。
+
 ### Related Projects
 
 - [sru-pytorch-spatial-learning](https://github.com/michaelfyang/sru-pytorch-spatial-learning) - Core SRU architecture
@@ -50,10 +52,11 @@ The extension is fully self-contained with all necessary robot models, materials
 
 - **Visual navigation** using depth cameras with realistic noise simulation
 - **Maze terrain generation** with curriculum learning
-- **Self-contained assets**: All robot models and locomotion policies included
+- **Bundled assets**: B2W and AoW-D locomotion policies and the depth encoders
 - **Multiple robot platforms**:
   - **B2W**: Bipedal wheeled robot (with ZedX camera)
   - **AoW-D**: Anymal on Wheels (with ZedX camera)
+  - **Go2 Air**: Isaac Lab Go2 asset, external flat locomotion policy, front D435i
 - **Asymmetric actor-critic** with privileged critic observations
 - **Curriculum learning** for terrain difficulty progression
 - **Multiple algorithms**: MDPO and PPO support via RSL-RL
@@ -105,8 +108,8 @@ This extension requires the `rsl_rl` package for training. Install the custom ve
 ```bash
 # Clone and install custom rsl_rl (if not already installed)
 cd /path/to/your/workspace
-git clone https://github.com/leggedrobotics/rsl_rl.git
-cd rsl_rl
+git clone https://github.com/leggedrobotics/sru-navigation-learning.git
+cd sru-navigation-learning
 pip install -e .
 ```
 
@@ -280,7 +283,7 @@ isaaclab_nav_task/
 
 ## Self-Contained Assets
 
-The extension includes all necessary assets and does not depend on external asset repositories:
+The extension includes the following assets for the original B2W and AoW-D tasks.
 
 ### Robot Models (`assets/data/Robots/`)
 - **AoW-D**: Complete USD model with materials and textures

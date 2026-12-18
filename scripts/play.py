@@ -14,6 +14,7 @@ Arguments:
     --checkpoint             Path to model checkpoint (.pt file)
     --use_last_checkpoint    Use latest checkpoint from logs (default behavior)
     --num_envs              Number of parallel environments
+    --max_steps             Stop after this many navigation steps per environment
     --video                 Enable video recording
     --video_length          Video length in steps (default: 200)
 
@@ -37,6 +38,7 @@ parser = argparse.ArgumentParser(description="Play a trained navigation policy w
 parser.add_argument("--video", action="store_true", default=False, help="Record videos during play.")
 parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
 parser.add_argument("--num_envs", type=int, default=None, help="Number of environments to simulate.")
+parser.add_argument("--max_steps", type=int, help="Stop playback after this many navigation steps per environment.")
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Path to model checkpoint.")
 parser.add_argument("--use_last_checkpoint", action="store_true", help="Use last checkpoint from logs.")
@@ -46,9 +48,12 @@ parser.add_argument("--export_onnx", action="store_true", default=False, help="E
 # Append AppLauncher cli args
 AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
+if args_cli.max_steps is not None and args_cli.max_steps < 1:
+    parser.error("--max_steps must be positive")
 
-# Always enable cameras
-args_cli.enable_cameras = True
+# The navigation depth sensor is a ray caster. Only video recording needs a renderer.
+if args_cli.video:
+    args_cli.enable_cameras = True
 
 # Launch simulation
 app_launcher = AppLauncher(args_cli)
@@ -58,6 +63,7 @@ simulation_app = app_launcher.app
 import gymnasium as gym
 import os
 import re
+import tempfile
 import torch
 
 from rsl_rl.runners import OnPolicyRunner
@@ -177,7 +183,7 @@ def export_policy_jit(runner: OnPolicyRunner, checkpoint_path: str):
     print(f"[INFO] JIT export complete!")
 
 
-def export_policy_onnx(runner: OnPolicyRunner, checkpoint_path: str):
+def export_policy_onnx(runner: OnPolicyRunner, checkpoint_path: str, depth_encoder=None):
     """Export policy as ONNX model to an 'export' folder next to the checkpoint.
 
     Args:
@@ -204,9 +210,25 @@ def export_policy_onnx(runner: OnPolicyRunner, checkpoint_path: str):
             "Please add an export_onnx method to this module."
         )
 
-    # Export using the module's export_onnx method
     print(f"[INFO] Exporting ONNX policy to: {export_dir}")
-    actor_critic.export_onnx(path=export_dir, filename="policy.onnx", normalizer=normalizer)
+    os.makedirs(export_dir, exist_ok=True)
+    # Complete both conversions before replacing a previous export.
+    with tempfile.TemporaryDirectory(dir=export_dir) as staging:
+        filenames = ["policy.onnx"]
+        if depth_encoder is not None:
+            from isaaclab_nav_task.navigation.mdp.depth_utils.depth_noise_encoder import DepthEncoderForDeployment
+
+            DepthEncoderForDeployment(depth_encoder).export_onnx(os.path.join(staging, "vae_encoder.onnx"))
+            filenames.append("vae_encoder.onnx")
+        # Use the standard attention operators supported by ONNX opset 17.
+        fastpath = torch.backends.mha.get_fastpath_enabled()
+        try:
+            torch.backends.mha.set_fastpath_enabled(False)
+            actor_critic.export_onnx(path=staging, filename="policy.onnx", normalizer=normalizer)
+        finally:
+            torch.backends.mha.set_fastpath_enabled(fastpath)
+        for name in filenames:
+            os.replace(os.path.join(staging, name), os.path.join(export_dir, name))
     print(f"[INFO] ONNX export complete!")
 
 
@@ -224,6 +246,8 @@ def main():
     # Override config from command line
     if args_cli.num_envs is not None:
         env_cfg.scene.num_envs = args_cli.num_envs
+    if args_cli.device:
+        env_cfg.sim.device = agent_cfg.device = args_cli.device
 
     # Create the environment
     env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
@@ -242,7 +266,7 @@ def main():
     runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
 
     # Load checkpoint with compatibility handling
-    load_checkpoint_with_fallback(runner, resume_path)
+    load_checkpoint_with_fallback(runner, resume_path, load_optimizer=False)
 
     # Export JIT if requested
     if args_cli.export_jit:
@@ -250,23 +274,30 @@ def main():
 
     # Export ONNX if requested
     if args_cli.export_onnx:
-        export_policy_onnx(runner, resume_path)
+        export_policy_onnx(runner, resume_path, getattr(env.unwrapped, "depth_encoder", None))
 
     # Obtain policy for inference
     policy = runner.get_inference_policy(device=env.unwrapped.device)
+    actor_critic = runner.alg.actor_critic_1 if runner.is_mdpo else runner.alg.actor_critic
+    memory = getattr(actor_critic, "memory_a", None)
 
     # Reset environment
     obs, _ = env.get_observations()
 
     # Simulate environment
-    while simulation_app.is_running():
+    steps = 0
+    while simulation_app.is_running() and (args_cli.max_steps is None or steps < args_cli.max_steps):
         # Run policy
         with torch.inference_mode():
             actions = policy(obs)
-        # Step environment
-        obs, _, _, _ = env.step(actions)
+            obs, _, dones, _ = env.step(actions)
+            if memory is not None:
+                # Start each SRU navigation episode with the same zero memory as real inference.
+                memory.reset(dones, use_random_init=False)
+        steps += 1
 
     # Close the environment
+    print(f"[INFO] Playback completed {steps} navigation steps per environment.")
     env.close()
 
 

@@ -311,7 +311,8 @@ class DepthNoiseEncoder(torch.nn.Module):
     def __init__(
         self,
         feature_dim,
-        camera_config: CameraConfig = None
+        camera_config: CameraConfig = None,
+        require_weights: bool = False,
     ):
         """A Simply PyTorch module to add realistic noise to depth images.
 
@@ -338,7 +339,7 @@ class DepthNoiseEncoder(torch.nn.Module):
 
         try:
             self.encoder.load_state_dict(
-                torch.load(camera_config.depth_encoder_path, weights_only=True),
+                torch.load(camera_config.depth_encoder_path, map_location="cpu", weights_only=True),
                 strict=True
             )
             print(
@@ -347,7 +348,17 @@ class DepthNoiseEncoder(torch.nn.Module):
                 + '\033[0m'
             )
         except Exception as e:
+            if require_weights:
+                raise RuntimeError(f"Could not load frozen depth encoder {camera_config.depth_encoder_path!r}") from e
             print('\033[91m' + f'Failed to load pre-trained weights: {e}' + '\033[0m')
+
+    def encode_metric_depth(self, depth: torch.Tensor, noisy: bool) -> torch.Tensor:
+        """Encode axial depth in metres with zero for missing/out-of-range D435i pixels."""
+        valid = torch.isfinite(depth) & (depth >= self.depth_noise.min_depth) & (depth <= self.depth_noise.max_depth)
+        if noisy:
+            # An invalid measurement must not yield infinite disparity in the stereo filter.
+            depth = self.depth_noise(torch.where(valid, depth, self.depth_noise.max_depth), True)
+        return self.encoder(torch.where(valid, depth, 0.0))
 
     def forward(
         self, depth: torch.Tensor, add_noise: bool = True
@@ -359,3 +370,23 @@ class DepthNoiseEncoder(torch.nn.Module):
     @torch.jit.export
     def decode(self, z: torch.Tensor) -> torch.Tensor:
         return self.encoder.decode(z)
+
+
+class DepthEncoderForDeployment(nn.Module):
+    """Clean metric-depth inference with the exact encoder and range used by this environment."""
+
+    def __init__(self, model: DepthNoiseEncoder):
+        super().__init__()
+        self.model = model
+
+    def forward(self, depth_m: torch.Tensor) -> torch.Tensor:
+        return self.model.encode_metric_depth(depth_m, noisy=False)
+
+    def export_onnx(self, path):
+        width, height = self.model.camera_config.resolution
+        depth = next(self.model.parameters()).new_ones((1, 1, height, width))
+        torch.onnx.export(
+            self.eval(), depth, path, opset_version=17,
+            input_names=["depth_m"], output_names=["mu"],
+            dynamic_axes={"depth_m": {0: "batch"}, "mu": {0: "batch"}},
+        )

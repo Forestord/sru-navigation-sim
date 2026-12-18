@@ -1,0 +1,17 @@
+OS: Ubuntu 20.04.6 LTS
+Architecture: x86_64
+Kernel: 5.15.0-139-generic
+libc: glibc 2.31
+Python: 3.10.15
+Isaac Sim: 4.5.0-rc.36+release.19112.f59b3005.gl
+Isaac Lab: 2.1.1
+GPU, driver, memory (MiB): NVIDIA GeForce RTX 3070 Laptop GPU, 570.133.07, 8192
+CUDA toolkit (nvcc): 12.8.93
+PyTorch: 2.5.1+cu118
+Torch CUDA runtime: 11.8
+CUDA available: True
+torchvision: 0.20.1+cu118
+numpy: 1.26.0
+gymnasium: 1.2.0
+sru-navigation-sim HEAD: 6a25e724fafe972ff7b7442ee98f6b93be5bca9f
+sru-navigation-learning HEAD: 760e7b154deb08117fd6cf5e0c0daa32bc02ef3d

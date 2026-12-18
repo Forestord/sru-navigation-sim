@@ -1,0 +1,19 @@
+# Go2 Air + front D435i. All values below are initial simulation settings.
+# Copy width, height and (P[0], P[5], P[2], P[6]) from the rectified DEPTH CameraInfo.
+depth_size: [640, 480]
+intrinsics: [417.0, 400.0, 319.5, 239.5]  # fx, fy, cx, cy in source pixels, nominal VGA
+baseline_m: 0.050
+depth_range_m: [0.35, 4.0]
+
+# AC1 V6 nominal depth origin in Go2 base axes (+X forward, +Y left, +Z up).
+# Rear screw midpoint [301.96, -0.22, 117.40] mm + D435i depth offset [20.75, 17.50, 0] mm.
+# Orientation uses a forward-looking camera at zero; positive pitch looks down.
+mount_xyz_m: [0.3227, 0.0173, 0.1174]
+mount_rpy_deg: [0.0, 0.0, 0.0]
+position_jitter_m: 0.02
+angle_jitter_deg: [2.0, 7.5, 2.0]
+
+# Absolute body-frame command limits: vx (m/s), vy (m/s), yaw rate (rad/s).
+velocity_limits: [0.5, 0.5, 1.0]
+# Added to the torso at its existing centre of mass; enter measured carried mass here.
+payload_mass_kg: 0.0

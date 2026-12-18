@@ -148,7 +148,7 @@ class HeightScanFeatEncoder(torch.nn.Module):
         self.encoder = VAENet(feature_dim)
         
         try:
-            self.encoder.load_state_dict(torch.load(HEIGHTSCAN_ENCODER_PATH, weights_only=True), strict=True)
+            self.encoder.load_state_dict(torch.load(HEIGHTSCAN_ENCODER_PATH, map_location="cpu", weights_only=True), strict=True)
             print('\033[92m' + f'Successfully loaded pre-trained weights from {HEIGHTSCAN_ENCODER_PATH}' + '\033[0m')
         except Exception as e:
             print('\033[91m' + f'Failed to load pre-trained weights: {e}' + '\033[0m')

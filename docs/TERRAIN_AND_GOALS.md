@@ -146,7 +146,7 @@ These values are defined in `terrain_constants.py` as `PADDING.GOAL_PADDING` and
 
 ### Terrain Configuration
 
-The main terrain configuration is defined in [maze_config.py](../source/isaaclab_nav_task/isaaclab_nav_task/navigation/terrains/maze_config.py):
+The main terrain configuration is defined in [maze_config.py](../isaaclab_nav_task/terrains/maze_config.py):
 
 ```python
 MAZE_TERRAIN_CFG = TerrainGeneratorCfg(
@@ -194,7 +194,7 @@ Difficulty
 
 ## Goal and Spawn Sampling
 
-The goal command generator ([RobotNavigationGoalCommand](../source/isaaclab_nav_task/isaaclab_nav_task/navigation/mdp/navigation/goal_commands.py)) handles sampling valid goal and spawn positions from maze terrains using pre-computed boolean masks.
+The goal command generator ([RobotNavigationGoalCommand](../isaaclab_nav_task/navigation/mdp/navigation/goal_commands.py)) handles sampling valid goal and spawn positions from maze terrains using pre-computed boolean masks.
 
 ### Architecture
 

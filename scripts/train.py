@@ -12,6 +12,7 @@ Usage:
 Arguments:
     --task               Task name (required)
     --num_envs           Number of parallel environments
+    --agent_device       Optional training device when simulation runs on a different device
     --seed               Random seed
     --max_iterations     Training iterations
     --run_name           Custom run name for logging
@@ -40,6 +41,7 @@ parser.add_argument("--video", action="store_true", default=False, help="Record 
 parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
 parser.add_argument("--video_interval", type=int, default=2000, help="Interval between video recordings (in steps).")
 parser.add_argument("--num_envs", type=int, default=None, help="Number of environments to simulate.")
+parser.add_argument("--agent_device", help="Override the learner device, e.g. --device cpu --agent_device cuda:0.")
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument("--seed", type=int, default=None, help="Seed used for the environment")
 parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy training iterations.")
@@ -94,6 +96,11 @@ def main():
         env_cfg.scene.num_envs = args_cli.num_envs
     if args_cli.seed is not None:
         agent_cfg.seed = args_cli.seed
+        env_cfg.seed = args_cli.seed
+    if args_cli.device:
+        env_cfg.sim.device = agent_cfg.device = args_cli.device
+    if args_cli.agent_device:
+        agent_cfg.device = args_cli.agent_device
     if args_cli.max_iterations is not None:
         agent_cfg.max_iterations = args_cli.max_iterations
     if args_cli.run_name is not None:

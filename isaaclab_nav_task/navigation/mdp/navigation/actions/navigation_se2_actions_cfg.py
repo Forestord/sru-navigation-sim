@@ -25,8 +25,8 @@ class PerceptiveNavigationSE2ActionCfg(ActionTermCfg):
     """Scale for the actions [vx, vy, w]."""
     offset: list[float] = [0.0, 0.0, 0.0]
     """Offset for the actions [vx, vy, w]."""
-    low_level_velocity_action: ActionTermCfg = MISSING
-    """Configuration of the low level velocity action term."""
+    low_level_velocity_action: ActionTermCfg | None = None
+    """Wheel velocity action, if the robot has actuated wheels."""
     low_level_position_action: ActionTermCfg = MISSING
     """Configuration of the low level position action term."""
     low_level_policy_file: str = MISSING

@@ -28,15 +28,20 @@ class PerceptiveNavigationSE2Action(ActionTerm):
         super().__init__(cfg, env)
         # Check if policy file exists
         if not check_file_path(cfg.low_level_policy_file):
-            raise FileNotFoundError(f"Policy file '{cfg.low_level_policy_file}' does not exist.")
+            raise FileNotFoundError(f"Locomotion TorchScript file '{cfg.low_level_policy_file}' does not exist.")
         # Load pre-trained locomotion policy
         file_bytes = read_file(self.cfg.low_level_policy_file)
-        self.low_level_policy = torch.jit.load(file_bytes, map_location=self.device)
+        try:
+            self.low_level_policy = torch.jit.load(file_bytes, map_location=self.device)
+        except RuntimeError as exc:
+            raise ValueError(f"Expected an exported locomotion TorchScript policy at {cfg.low_level_policy_file!r}") from exc
         self.low_level_policy.eval()
 
         # prepare joint position actions
         self.low_level_position_action_term: ActionTerm = self.cfg.low_level_position_action.class_type(cfg.low_level_position_action, env)
-        self.low_level_velocity_action_term: ActionTerm = self.cfg.low_level_velocity_action.class_type(cfg.low_level_velocity_action, env)
+        self.low_level_velocity_action_term = None
+        if cfg.low_level_velocity_action is not None:
+            self.low_level_velocity_action_term = cfg.low_level_velocity_action.class_type(cfg.low_level_velocity_action, env)
 
         # prepare buffers
         self._action_dim = 3  # [vx, vy, omega]
@@ -195,21 +200,32 @@ class PerceptiveNavigationSE2Action(ActionTerm):
             self._prev_low_level_velocity_actions[:] = self._low_level_velocity_actions.clone()
 
             # Get low level actions from low level policy
-            actions_phase = self.low_level_policy(
-                self._env.observation_manager.compute_group(group_name=self.cfg.observation_group)
-            )
+            observations = self._env.observation_manager.compute_group(group_name=self.cfg.observation_group)
+            try:
+                actions_phase = self.low_level_policy(observations)
+            except RuntimeError as exc:
+                raise RuntimeError(f"Locomotion policy {self.cfg.low_level_policy_file!r} rejected observations "
+                                   f"of shape {tuple(observations.shape)}") from exc
 
             # Process actions and bring them in the right order
-            self._low_level_position_actions[:] = actions_phase[:, :self.low_level_position_action_term.action_dim]
-            self._low_level_velocity_actions[:] = actions_phase[:, self.low_level_position_action_term.action_dim:]
+            pos_dim = self.low_level_position_action_term.action_dim
+            expected_shape = (self.num_envs, pos_dim + self._low_level_velocity_actions.shape[1])
+            if not isinstance(actions_phase, torch.Tensor):
+                raise ValueError("The locomotion policy must return a tensor of joint actions")
+            if actions_phase.shape != expected_shape:
+                raise ValueError(f"Locomotion policy returned {tuple(actions_phase.shape)}, expected {expected_shape}.")
+            self._low_level_position_actions[:] = actions_phase[:, :pos_dim]
 
             # Process low level actions
             self.low_level_position_action_term.process_actions(self._low_level_position_actions)
-            self.low_level_velocity_action_term.process_actions(self._low_level_velocity_actions)
+            if self.low_level_velocity_action_term is not None:
+                self._low_level_velocity_actions[:] = actions_phase[:, pos_dim:]
+                self.low_level_velocity_action_term.process_actions(self._low_level_velocity_actions)
 
         # Apply low level actions
         self.low_level_position_action_term.apply_actions()
-        self.low_level_velocity_action_term.apply_actions()
+        if self.low_level_velocity_action_term is not None:
+            self.low_level_velocity_action_term.apply_actions()
         self._counter += 1
 
     def reset_low_pass_filter(self, env_ids: torch.Tensor):
@@ -233,7 +249,8 @@ class PerceptiveNavigationSE2Action(ActionTerm):
         # non-reset environments still have their previous low-level action
         # rows unchanged.
         self.low_level_position_action_term.process_actions(self._low_level_position_actions)
-        self.low_level_velocity_action_term.process_actions(self._low_level_velocity_actions)
+        if self.low_level_velocity_action_term is not None:
+            self.low_level_velocity_action_term.process_actions(self._low_level_velocity_actions)
 
     """
     Helper functions
@@ -244,7 +261,8 @@ class PerceptiveNavigationSE2Action(ActionTerm):
         self._raw_navigation_velocity_actions = torch.zeros(self.num_envs, self._action_dim, device=self.device)
         self._processed_navigation_velocity_actions = torch.zeros((self.num_envs, self._action_dim), device=self.device)
         self._low_level_position_actions = torch.zeros(self.num_envs, self.low_level_position_action_term.action_dim, device=self.device)
-        self._low_level_velocity_actions = torch.zeros(self.num_envs, self.low_level_velocity_action_term.action_dim, device=self.device)
+        wheel_dim = self.low_level_velocity_action_term.action_dim if self.low_level_velocity_action_term is not None else 0
+        self._low_level_velocity_actions = torch.zeros(self.num_envs, wheel_dim, device=self.device)
         self._prev_low_level_position_actions = torch.zeros_like(self._low_level_position_actions)
         self._prev_low_level_velocity_actions = torch.zeros_like(self._low_level_velocity_actions)
         self._low_level_step_dt = self.cfg.low_level_decimation * self._env.physics_dt

@@ -1,0 +1,12 @@
+# Additional packages for the Go2 task in an existing Isaac Lab 2.1.1 environment.
+# Keep the host's matched torch / torchvision binaries and the sibling rsl_rl source tree.
+numpy<2
+GitPython
+tensorboard
+PyYAML
+toml
+scipy
+trimesh
+matplotlib
+h5py
+onnx==1.16.1

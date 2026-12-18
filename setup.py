@@ -28,6 +28,7 @@ INSTALL_REQUIRES = [
     "torchvision>=0.14.1",
     # io
     "h5py",
+    "PyYAML",
     # visualization
     "tensorboard",
 ]

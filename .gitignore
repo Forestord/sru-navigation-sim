@@ -1,6 +1,64 @@
-*.egg-info/
+# Python, native builds and local environments
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+*.so
+*.o
+*.whl
+build/
+dist/
+devel/
+install/
+.venv/
+venv/
+.conda/
+.eggs/
+.cache/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Editor and machine-specific settings
 .vscode/
+.idea/
 .DS_Store
+*.swp
+*~
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+/codex/
+
+# Locally acquired assets, training and export output.
+# The upstream Git-tracked policies remain part of the checkout.
+/assets/
+/test-runs/
+/_isaac_sim/
+logs/
+runs/
+outputs/
+wandb/
+tensorboard/
+checkpoints/
+*.log
+events.out.tfevents.*
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.onnx.data
+*.engine
+*.npz
+*.bag
+*.mp4
+/environment/server/
+
+# Local drafts and mechanical design files
+/docs/*_THESIS.md
+/go2-ac1-d435i-v*/

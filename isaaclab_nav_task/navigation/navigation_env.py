@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from isaaclab.envs import ManagerBasedRLEnv
 
 from isaaclab_nav_task.navigation.mdp.delay_manager import ObservationDelayManager
+from isaaclab_nav_task.navigation.mdp.depth_utils.depth_noise_encoder import DepthNoiseEncoder
 
 if TYPE_CHECKING:
     from isaaclab_nav_task.navigation.navigation_env_cfg import NavigationEnvCfg
@@ -39,6 +40,11 @@ class NavigationEnv(ManagerBasedRLEnv):
             num_envs=self.num_envs,
             device=self.device,
         )
+        # Calibrated-camera tasks own their encoder, including when two tasks run in one process.
+        camera_config = getattr(self.cfg, "depth_camera_config", None)
+        if camera_config is not None:
+            self.depth_encoder = DepthNoiseEncoder(64, camera_config, require_weights=True).to(self.device)
+            self.depth_encoder.eval().requires_grad_(False)
 
         # Now load all other managers
         super().load_managers()

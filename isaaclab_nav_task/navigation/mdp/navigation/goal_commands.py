@@ -135,24 +135,12 @@ class PositionSampler:
                 enhanced_indices.append(terrain_valid)
                 continue
 
-            # Find platform positions
-            terrain_platform = self.platform_mask[terrain_idx]
-            platform_positions = terrain_platform.nonzero(as_tuple=False)
-
-            if len(platform_positions) > 0:
-                # Check which valid positions are platforms (vectorized)
-                valid_xy = terrain_valid[:, 1:]  # (num_valid, 2)
-                plat_xy = platform_positions  # (num_platforms, 2)
-
-                # Broadcast compare: (num_valid, 1, 2) vs (1, num_platforms, 2)
-                matches = (valid_xy.unsqueeze(1) == plat_xy.unsqueeze(0)).all(dim=2)
-                is_platform = matches.any(dim=1)
-
-                # Repeat platform positions
-                platform_valid = terrain_valid[is_platform]
-                if len(platform_valid) > 0:
-                    repeated = platform_valid.repeat(platform_repeat_count, 1)
-                    terrain_valid = torch.cat([terrain_valid, repeated], dim=0)
+            # Index the mask directly instead of allocating a valid-cells × platform-cells matrix.
+            is_platform = self.platform_mask[terrain_idx, terrain_valid[:, 1], terrain_valid[:, 2]]
+            platform_valid = terrain_valid[is_platform]
+            if len(platform_valid) > 0:
+                repeated = platform_valid.repeat(platform_repeat_count, 1)
+                terrain_valid = torch.cat([terrain_valid, repeated], dim=0)
 
             enhanced_indices.append(terrain_valid)
 
@@ -501,9 +489,6 @@ class RobotNavigationGoalCommand(CommandTerm):
         else:
             env_ids_tensor = torch.as_tensor(env_ids, device=self.device, dtype=torch.long)
 
-        # Reset tracking
-        self._reset_tracking_state(env_ids)
-
         # Get terrain indices
         terrain_indices = self._get_terrain_indices(env_ids_tensor)
 
@@ -538,7 +523,17 @@ class RobotNavigationGoalCommand(CommandTerm):
         self.spawn_position_world[env_ids, 1] = terrain_origins[:, 1] + spawn_y
         self.spawn_position_world[env_ids, 2] = spawn_z + spawn_offset
 
+        # Isaac Lab increments command_counter after sampling. Only the first command of
+        # an episode may place the robot, never a goal change during an episode.
+        if "reset_at_spawn" in self.env.event_manager.available_modes:
+            reset_ids = env_ids_tensor[self.command_counter[env_ids_tensor] == 0]
+            if reset_ids.numel():
+                self.env.event_manager.apply(mode="reset_at_spawn", env_ids=reset_ids)
+                # An explicit env.reset() returns observations before the first compute().
+                self._update_body_goal(reset_ids)
+
         # Initialize distance metrics
+        self._reset_tracking_state(env_ids)
         self.initial_distance_to_goal[env_ids] = torch.norm(
             self.robot.data.root_pos_w[env_ids] - self.goal_position_world[env_ids], dim=1
         )
@@ -553,28 +548,30 @@ class RobotNavigationGoalCommand(CommandTerm):
 
     def _update_command(self):
         """Update command in body frame."""
+        self._update_body_goal(slice(None))
+        self._update_distance_tracking()
+
+    def _update_body_goal(self, env_ids: torch.Tensor | slice):
         # Transform goal to body frame
         inverse_pos, inverse_rot = subtract_frame_transforms(
-            self.robot.data.root_pos_w,
-            self.robot.data.root_quat_w
+            self.robot.data.root_pos_w[env_ids],
+            self.robot.data.root_quat_w[env_ids]
         )
         goal_in_body = transform_points(
-            self.goal_position_world.unsqueeze(1),
+            self.goal_position_world[env_ids].unsqueeze(1),
             inverse_pos,
             inverse_rot
         ).squeeze(1)
 
-        self.goal_command_body_unscaled = goal_in_body.clone()
+        self.goal_command_body_unscaled[env_ids] = goal_in_body
 
         # Normalized direction and log distance
         distance = torch.norm(goal_in_body, dim=-1, keepdim=True)
         direction = goal_in_body / torch.clamp(distance, min=1e-6)
         log_distance = torch.log(distance + 1.0)
 
-        self.goal_command_body[:, :3] = direction
-        self.goal_command_body[:, 3:] = log_distance
-
-        self._update_distance_tracking()
+        self.goal_command_body[env_ids, :3] = direction
+        self.goal_command_body[env_ids, 3:] = log_distance
 
     def _update_distance_tracking(self):
         """Update distance metrics."""
@@ -652,7 +649,7 @@ class RobotNavigationGoalCommand(CommandTerm):
 
         # Reset command state
         self.command_counter[env_ids_index] = 0
-        self._resample(env_ids_index)
+        self._resample(env_ids_tensor)
 
         # Return mean metrics
         extras = {}

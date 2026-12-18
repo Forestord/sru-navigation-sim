@@ -37,10 +37,6 @@ _DEPTH_VIZ_WINDOWS: dict[str, dict] = {}
 DEPTH_NOISE_GENERATOR: Optional[DepthNoiseEncoder] = None
 JIT_DEPTH_NOISE_GENERATOR: Optional[torch.jit.ScriptModule] = None
 
-# Global height scan encoder - initialized once on first use
-HEIGHTSCAN_FEAT_ENCODER: Optional[HeightScanFeatEncoder] = None
-JIT_HEIGHTSCAN_FEAT_ENCODER: Optional[torch.jit.ScriptModule] = None
-
 # Global flags/params for depth encoding
 use_jit = True
 min_depth = 0.0
@@ -281,15 +277,12 @@ def height_scan_feat(
     Returns:
         The encoded height scan features of shape (num_envs, 3136).
     """
-    global HEIGHTSCAN_FEAT_ENCODER, JIT_HEIGHTSCAN_FEAT_ENCODER
-
-    # Initialize the encoder on first call
-    if HEIGHTSCAN_FEAT_ENCODER is None:
+    model = getattr(env, "_heightscan_feat_encoder", None)
+    if model is None:
         print("Initializing height scan feature encoder...")
-        HEIGHTSCAN_FEAT_ENCODER = HeightScanFeatEncoder(feature_dim=64).to(torch.device("cuda"))
-        HEIGHTSCAN_FEAT_ENCODER.eval()
-        JIT_HEIGHTSCAN_FEAT_ENCODER = torch.jit.script(HEIGHTSCAN_FEAT_ENCODER)
-        JIT_HEIGHTSCAN_FEAT_ENCODER = torch.jit.optimize_for_inference(JIT_HEIGHTSCAN_FEAT_ENCODER)
+        encoder = HeightScanFeatEncoder(feature_dim=64).to(env.device).eval()
+        model = torch.jit.optimize_for_inference(torch.jit.script(encoder))
+        env._heightscan_feat_encoder = model
 
     # Get height scanner data
     height_scanner = env.scene.sensors[sensor_cfg.name]
@@ -308,7 +301,7 @@ def height_scan_feat(
 
     # Encode using the pre-trained encoder
     with torch.no_grad():
-        encoded_scan = JIT_HEIGHTSCAN_FEAT_ENCODER(scan_data)
+        encoded_scan = model(scan_data)
 
     # Flatten and return: (batch, 64, 7, 7) -> (batch, 3136)
     return encoded_scan.view(env.num_envs, -1)
@@ -369,6 +362,17 @@ def last_low_level_action(
     """
     action_term: PerceptiveNavigationSE2Action = env.action_manager._terms[action_term]
     return action_term.low_level_actions[:, asset_cfg.joint_ids]
+
+
+@torch.no_grad()
+def depth_features(env: ManagerBasedEnv, sensor_cfg: SceneEntityCfg, noisy: bool) -> torch.Tensor:
+    """Use the environment's calibrated encoder for noisy actor or clean critic observations."""
+    sensor = env.scene.sensors[sensor_cfg.name]
+    depth = sensor.data.output["distance_to_image_plane"].reshape(env.num_envs, 1, *sensor.image_shape)
+    features = env.depth_encoder.encode_metric_depth(depth, noisy).flatten(1)
+    if noisy:
+        return env.delay_manager.compute_delayed_depth(features, sensor_cfg.name)
+    return features
 
 
 @torch.inference_mode()
